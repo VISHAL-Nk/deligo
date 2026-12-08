@@ -6,8 +6,9 @@ import Image from 'next/image';
 import { Upload, X, Save, ArrowLeft, Bot, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import AIImageGenerator from '@/components/seller/AIImageGenerator';
-import SellerAssistantModal from '@/components/seller/SellerAssistantModal';
+import SellerAssistantModal, { type AutoFillData } from '@/components/seller/SellerAssistantModal';
 import { toastSuccess, toastError, toastWarning, toastInfo } from '@/lib/toast';
+import { type PriceCheck, SellerAssistantError, checkPrice, formatInr, sendFeedback } from '@/lib/seller-assistant-client';
 
 interface Category {
   _id: string;
@@ -29,6 +30,10 @@ export default function NewProductPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
+  // What the seller assistant filled in, so we can tell it what the seller kept after saving.
+  const [assistantFill, setAssistantFill] = useState<AutoFillData | null>(null);
+  const [priceCheck, setPriceCheck] = useState<PriceCheck | null>(null);
+  const [priceCheckLoading, setPriceCheckLoading] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -126,6 +131,25 @@ export default function NewProductPage() {
   //   setVariants(updated);
   // };
 
+  const handleCheckPrice = async () => {
+    if (!formData.name.trim() || !formData.categoryId || !(Number(formData.price) > 0)) {
+      toastInfo('Add a name, a category and a price first.');
+      return;
+    }
+    setPriceCheckLoading(true);
+    try {
+      setPriceCheck(await checkPrice({
+        name: formData.name,
+        categoryId: formData.categoryId,
+        price: Number(formData.price),
+      }));
+    } catch (err) {
+      toastError(err instanceof SellerAssistantError ? err.message : 'Could not check the price');
+    } finally {
+      setPriceCheckLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -169,6 +193,20 @@ export default function NewProductPage() {
       const data = await response.json();
 
       if (data.success) {
+        if (assistantFill) {
+          // Best effort: tells the assistant which suggestions were kept, to measure accuracy.
+          sendFeedback(assistantFill.suggestionId, {
+            finalPrice: Number(formData.price),
+            productId: data.data?._id ? String(data.data._id) : null,
+            kept: {
+              title: formData.name === assistantFill.title,
+              description: formData.description === assistantFill.description,
+              keywords: JSON.stringify(formData.seo.keywords) === JSON.stringify(assistantFill.keywords),
+              category: formData.categoryId === assistantFill.categoryId,
+              price: assistantFill.price !== undefined && formData.price === assistantFill.price,
+            },
+          }).catch(() => undefined);
+        }
         toastSuccess('Product created successfully!');
         router.push('/seller/products');
       } else {
@@ -294,9 +332,40 @@ export default function NewProductPage() {
                   min="0"
                   step="0.01"
                   value={formData.price}
-                  onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, price: e.target.value });
+                    setPriceCheck(null);
+                  }}
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                 />
+                <button
+                  type="button"
+                  onClick={handleCheckPrice}
+                  disabled={priceCheckLoading}
+                  className="mt-1 text-sm text-indigo-700 hover:text-indigo-900 disabled:opacity-50 inline-flex items-center"
+                >
+                  {priceCheckLoading && <Loader2 className="w-3 h-3 animate-spin mr-1" />}
+                  Check my price against similar products
+                </button>
+                {priceCheck && (
+                  <div className="mt-2 p-3 rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-700 space-y-1">
+                    {priceCheck.band ? (
+                      <p>
+                        Similar products sell for {formatInr(priceCheck.band.low)} to {formatInr(priceCheck.band.high)}
+                        {' '}(median {formatInr(priceCheck.band.median)}). Your price is{' '}
+                        <span className="font-semibold">
+                          {priceCheck.position === 'in_band' ? 'within that range' : priceCheck.position === 'below_band' ? 'below that range' : 'above that range'}
+                        </span>
+                        {priceCheck.percentile !== null && <> and higher than {priceCheck.percentile}% of them</>}.
+                      </p>
+                    ) : (
+                      <p>There aren&apos;t enough similar products on Deligo to compare with yet.</p>
+                    )}
+                    {priceCheck.warnings.filter((w) => w.code !== 'no_price_data').map((w, i) => (
+                      <p key={i} className={w.hard ? 'text-red-700' : 'text-amber-700'}>{w.message}</p>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -470,33 +539,28 @@ export default function NewProductPage() {
         </form>
       </div>
 
-      <SellerAssistantModal 
-        isOpen={showAssistantModal} 
+      <SellerAssistantModal
+        isOpen={showAssistantModal}
         onClose={() => setShowAssistantModal(false)}
         initialName={formData.name}
-        initialCategory={categories.find(c => c._id === formData.categoryId)?.name || ''}
+        initialCategoryId={formData.categoryId}
+        categories={categories}
         onAutoFill={(data) => {
-          let matchedCategoryId: string | null = null;
-          if (data.category) {
-            const match = categories.find(c => c.name.toLowerCase().includes(data.category!.toLowerCase()) || data.category!.toLowerCase().includes(c.name.toLowerCase()));
-            if (match) {
-              matchedCategoryId = match._id;
-            }
-          }
-
+          setAssistantFill(data);
+          setPriceCheck(null);
           setFormData(prev => ({
             ...prev,
             name: data.title || prev.name,
             description: data.description || prev.description,
-            price: data.price || prev.price,
-            categoryId: matchedCategoryId !== null ? matchedCategoryId : prev.categoryId,
+            price: data.price ?? prev.price,
+            categoryId: data.categoryId || prev.categoryId,
             seo: {
               ...prev.seo,
               metaTitle: data.title || prev.seo.metaTitle,
-              keywords: data.keywords || prev.seo.keywords
+              keywords: data.keywords.length ? data.keywords : prev.seo.keywords,
             }
           }));
-          toastSuccess('Listing details auto-filled successfully!');
+          toastSuccess(data.price ? 'Listing and price filled in. Review them before saving.' : 'Listing text filled in. Set or check your price before saving.');
         }}
       />
     </div>

@@ -16,6 +16,7 @@ import {
   LogOut,
   Store,
 } from 'lucide-react';
+import ChatWidget from '@/components/chatWidget';
 
 const navigation = [
   { name: 'Dashboard', href: '/seller', icon: LayoutDashboard },
@@ -129,6 +130,9 @@ export default function SellerLayout({
         {/* Page content */}
         <main>{children}</main>
       </div>
+
+      {/* Seller assistant: shopping help plus demand forecasts for this seller's products */}
+      <ChatWidget title="Seller Assistant" />
     </div>
   );
 }
