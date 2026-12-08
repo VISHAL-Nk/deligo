@@ -2,6 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { Bot, Tag, FileText, MessageSquare, Loader2, Copy, Check, X } from 'lucide-react';
+import { ChatbotError, chatbotFetch } from '@/lib/chatbot-client';
+
+// The AI behind this modal runs in the Python chatbot server (POST /v1/seller/assistant).
+type AssistantResponse<T> = { success: boolean; data: T };
 
 type Tool = 'listing' | 'chat';
 
@@ -53,23 +57,22 @@ export default function SellerAssistantModal({
     setListingLoading(true);
     setListingResult(null);
     try {
-      const res = await fetch('/api/seller-assistant', {
+      const data = await chatbotFetch<AssistantResponse<typeof listingResult>>('/v1/seller/assistant', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           task: 'generate-listing',
-          payload: { name: listingName, category: listingCategory, features: listingFeatures, costPrice: listingCostPrice }
-        })
+          payload: {
+            name: listingName,
+            category: listingCategory || null,
+            features: listingFeatures || null,
+            costPrice: listingCostPrice ? Number(listingCostPrice) : null,
+          },
+        }),
       });
-      const data = await res.json();
-      if (data.success) {
-        setListingResult(data.data);
-      } else {
-        alert(data.error || 'Failed to generate listing');
-      }
+      setListingResult(data.data);
     } catch (err) {
       console.error(err);
-      alert('An error occurred');
+      alert(err instanceof ChatbotError ? err.message : 'An error occurred');
     } finally {
       setListingLoading(false);
     }
@@ -85,23 +88,15 @@ export default function SellerAssistantModal({
     setChatLoading(true);
 
     try {
-      const res = await fetch('/api/seller-assistant', {
+      const data = await chatbotFetch<AssistantResponse<{ answer: string }>>('/v1/seller/assistant', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          task: 'general-query',
-          payload: { query: userMessage }
-        })
+        body: JSON.stringify({ task: 'general-query', payload: { query: userMessage } }),
       });
-      const data = await res.json();
-      if (data.success) {
-        setChatHistory(prev => [...prev, { role: 'assistant', text: data.data.answer }]);
-      } else {
-        setChatHistory(prev => [...prev, { role: 'assistant', text: 'Error: ' + (data.error || 'Something went wrong.') }]);
-      }
+      setChatHistory(prev => [...prev, { role: 'assistant', text: data.data.answer }]);
     } catch (err) {
       console.error(err);
-      setChatHistory(prev => [...prev, { role: 'assistant', text: 'Error: Connection failed.' }]);
+      const msg = err instanceof ChatbotError ? err.message : 'Connection failed.';
+      setChatHistory(prev => [...prev, { role: 'assistant', text: 'Error: ' + msg }]);
     } finally {
       setChatLoading(false);
     }
