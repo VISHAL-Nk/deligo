@@ -7,6 +7,13 @@ import SellerProfile from "@/models/SellerProfiles.models";
 
 const DEMAND_SERVER_URL = process.env.DEMAND_SERVER_URL || "http://localhost:8004";
 
+// The demand service rejects /api/* calls without this key when DEMAND_SERVICE_KEY is set there.
+function demandFetch(path: string) {
+  const headers: Record<string, string> = {};
+  if (process.env.DEMAND_SERVICE_KEY) headers["X-Service-Key"] = process.env.DEMAND_SERVICE_KEY;
+  return fetch(`${DEMAND_SERVER_URL}${path}`, { headers, cache: "no-store" });
+}
+
 export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -49,7 +56,7 @@ export async function GET(request: Request) {
       }
 
       try {
-        const response = await fetch(`${DEMAND_SERVER_URL}/api/forecast/${productId}?days=${days}`);
+        const response = await demandFetch(`/api/forecast/${productId}?days=${days}`);
         if (!response.ok) {
           return NextResponse.json({ error: "Failed to fetch from demand server" }, { status: response.status });
         }
@@ -64,14 +71,14 @@ export async function GET(request: Request) {
       const days = searchParams.get("days") || "7";
       try {
         if (session.user.role === "seller" && sellerProfile) {
-          const response = await fetch(`${DEMAND_SERVER_URL}/api/stock-alerts?days=${days}&seller_id=${sellerProfile._id.toString()}`);
+          const response = await demandFetch(`/api/stock-alerts?days=${days}&seller_id=${sellerProfile._id.toString()}`);
           if (!response.ok) {
             return NextResponse.json({ error: "Failed to fetch from demand server" }, { status: response.status });
           }
           const data = await response.json();
           return NextResponse.json(data);
         } else {
-          const response = await fetch(`${DEMAND_SERVER_URL}/api/stock-alerts?days=${days}`);
+          const response = await demandFetch(`/api/stock-alerts?days=${days}`);
           if (!response.ok) {
             return NextResponse.json({ error: "Failed to fetch from demand server" }, { status: response.status });
           }
@@ -99,7 +106,7 @@ export async function GET(request: Request) {
         // Fetch all product forecasts in parallel instead of sequentially
         const forecastPromises = sellerProducts.map(async (product) => {
           try {
-            const response = await fetch(`${DEMAND_SERVER_URL}/api/forecast/${product._id}?days=${days}`);
+            const response = await demandFetch(`/api/forecast/${product._id}?days=${days}`);
             if (response.ok) {
               const data = await response.json();
               return {
