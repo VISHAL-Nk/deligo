@@ -110,3 +110,8 @@ notes/
 Report/
 Minor_Report/
 Minor_Report.zip
+# Dev scripts and the env template are shared; real env files stay ignored
+!.env.example
+!start-dev.sh
+!stop-dev.sh
+!check-servers.sh
