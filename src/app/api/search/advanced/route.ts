@@ -17,6 +17,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { dbConnect, dbDisconnect } from "@/lib/db";
 import Product from "@/models/Products.models";
+import { internalServiceHeaders } from "@/lib/serviceAuth";
 import {
   searchProducts,
   isSearchServerAvailable,
@@ -41,8 +42,9 @@ async function checkSearchServer(): Promise<boolean> {
   }
 
   try {
-    const response = await fetch(`${SEARCH_SERVER_URL}/health`, { 
-      signal: AbortSignal.timeout(3000) 
+    const response = await fetch(`${SEARCH_SERVER_URL}/health`, {
+      headers: internalServiceHeaders(),
+      signal: AbortSignal.timeout(3000),
     });
     searchServerAvailable = response.ok;
     lastHealthCheck = now;
@@ -123,6 +125,7 @@ export async function GET(req: NextRequest) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            ...internalServiceHeaders(),
           },
           body: JSON.stringify({
             query,

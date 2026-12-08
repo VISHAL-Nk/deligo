@@ -5,6 +5,8 @@
  * microservice from the Next.js application.
  */
 
+import { internalServiceHeaders, serviceUrl } from './serviceAuth';
+
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -72,7 +74,7 @@ export interface RecommendationOptions {
 // CONFIGURATION
 // ============================================================================
 
-const RECOMMENDATION_SERVER_URL = process.env.RECOMMENDATION_SERVER_URL || 'http://localhost:8000';
+const RECOMMENDATION_SERVER_URL = serviceUrl(process.env.RECOMMENDATION_SERVER_URL, 'http://localhost:8000');
 const REQUEST_TIMEOUT = 5000; // 5 seconds
 
 /**
@@ -102,6 +104,7 @@ async function fetchFromRecommendationServer<T>(
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceHeaders(),
         ...options.headers,
       },
     });

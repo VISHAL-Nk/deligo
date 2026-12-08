@@ -1,0 +1,53 @@
+# One HTTPS host per service under {$API_DOMAIN} (default api.deligo.live).
+# DNS: A records chat/seller/search/recs/demand.<API_DOMAIN> -> this server.
+
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header -Server
+}
+
+# search and recommendation have no auth of their own; only Next.js on Vercel
+# (which sends X-Service-Key) may call them. /health stays open for uptime checks.
+(service_key) {
+	@health path /health
+	handle @health {
+		reverse_proxy {args[0]}
+	}
+	@authorized header X-Service-Key {$INTERNAL_SERVICE_KEY}
+	handle @authorized {
+		reverse_proxy {args[0]}
+	}
+	handle {
+		respond "Unauthorized" 401
+	}
+}
+
+chat.{$API_DOMAIN} {
+	import common
+	reverse_proxy chatbot:8005
+}
+
+seller.{$API_DOMAIN} {
+	import common
+	reverse_proxy seller-assistant:8006
+}
+
+demand.{$API_DOMAIN} {
+	import common
+	# REST needs X-Service-Key and /mcp needs a JWT; the service checks both itself.
+	reverse_proxy demand:8004
+}
+
+search.{$API_DOMAIN} {
+	import common
+	import service_key search:8002
+}
+
+recs.{$API_DOMAIN} {
+	import common
+	import service_key recommendation:8000
+}

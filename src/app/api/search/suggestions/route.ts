@@ -3,6 +3,7 @@
 import { dbConnect, dbDisconnect } from "@/lib/db";
 import Product from "@/models/Products.models";
 import { type NextRequest } from "next/server";
+import { internalServiceHeaders } from "@/lib/serviceAuth";
 
 const SEARCH_SERVER_URL = process.env.SEARCH_SERVER_URL || '';
 
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest) {
     if (SEARCH_SERVER_URL) {
       try {
         // Direct fetch to search server for better reliability
-        const testResponse = await fetch(`${SEARCH_SERVER_URL}/autocomplete?q=${encodeURIComponent(query)}&limit=10`);
+        const testResponse = await fetch(`${SEARCH_SERVER_URL}/autocomplete?q=${encodeURIComponent(query)}&limit=10`, {
+          headers: internalServiceHeaders(),
+        });
         if (testResponse.ok) {
           const autocomplete = await testResponse.json();
         

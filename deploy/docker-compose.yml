@@ -1,0 +1,150 @@
+# Production stack for the Deligo Python services: one VM, one private network,
+# Caddy in front. The Next.js app stays on Vercel.
+#
+# Expected layout on the server (deploy/scripts/deploy.sh creates it):
+#   /opt/deligo/deligo                  this repo (only deploy/ is used here)
+#   /opt/deligo/recommendation-server
+#   /opt/deligo/search-server
+#   /opt/deligo/demand-prediction
+#   /opt/deligo/Chatbot-server
+#   /opt/deligo/seller-assistant
+#
+# Secrets live in deploy/.env (copy env.template). Never commit it.
+
+x-service: &service
+  restart: unless-stopped
+  env_file: .env
+  networks: [deligo]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.deligo.live}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [deligo]
+    depends_on: [chatbot, seller-assistant, search, recommendation, demand]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  meilisearch:
+    <<: *service
+    image: getmeili/meilisearch:v1.31
+    env_file: []
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:?set MEILISEARCH_MASTER_KEY in .env}
+      MEILI_NO_ANALYTICS: "true"
+    volumes: [meili_data:/meili_data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:7700/health || wget -qO- http://localhost:7700/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 768m
+
+  search:
+    <<: *service
+    build: ../../search-server
+    environment:
+      MEILISEARCH_URL: http://meilisearch:7700
+      SEARCH_SERVER_HOST: 0.0.0.0
+      SEARCH_SERVER_PORT: "8002"
+      CORS_ORIGINS: ${ALLOWED_ORIGINS}
+    depends_on:
+      meilisearch: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+
+  recommendation:
+    <<: *service
+    build: ../../recommendation-server
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      DEBUG: "false"
+      MODEL_DIR: /app/trained_models
+      CORS_ORIGINS: ${ALLOWED_ORIGINS}
+    volumes: [recommendation_models:/app/trained_models]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1536m
+
+  demand:
+    <<: *service
+    build: ../../demand-prediction
+    environment:
+      DEMAND_HOST: 0.0.0.0
+      DEMAND_PORT: "8004"
+      DEMAND_PUBLIC_URL: https://demand.${API_DOMAIN:-api.deligo.live}
+      DEMAND_ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      DELIGO_URL: ${DELIGO_URL:-https://deligo.live}
+      DEMAND_ALLOW_INSECURE_MCP: "0"
+    volumes: [demand_models:/app/models]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8004/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 1536m
+
+  chatbot:
+    <<: *service
+    build: ../../Chatbot-server
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8005"
+      CORS_ORIGINS: ${ALLOWED_ORIGINS}
+      SEARCH_SERVER_URL: http://search:8002
+      DEMAND_SERVER_URL: http://demand:8004
+      INDEX_DIR: /app/index
+    volumes: [chatbot_index:/app/index]
+    depends_on: [search, demand]
+    mem_limit: 768m
+
+  seller-assistant:
+    <<: *service
+    build: ../../seller-assistant
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8006"
+      CORS_ORIGINS: ${ALLOWED_ORIGINS}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    mem_limit: 512m
+
+networks:
+  deligo: {}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  meili_data: {}
+  recommendation_models: {}
+  demand_models: {}
+  chatbot_index: {}

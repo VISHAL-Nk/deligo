@@ -5,6 +5,8 @@
  * Provides type-safe search, autocomplete, and indexing functions.
  */
 
+import { internalServiceHeaders, serviceUrl } from './serviceAuth';
+
 // ============ Types ============
 
 export interface SearchOptions {
@@ -160,14 +162,13 @@ export interface AnalyticsData {
 
 // ============ Configuration ============
 
-const SEARCH_SERVER_URL = process.env.SEARCH_SERVER_URL || process.env.NEXT_PUBLIC_SEARCH_SERVER_URL || 'http://localhost:8002';
+const SEARCH_SERVER_URL = serviceUrl(process.env.SEARCH_SERVER_URL, 'http://localhost:8002');
 
 /**
  * Check if the search server is configured
  */
 export function isSearchServerConfigured(): boolean {
-  // For now, always assume search server is available since we have a default URL
-  return true;
+  return Boolean(SEARCH_SERVER_URL);
 }
 
 // ============ Search Functions ============
@@ -185,6 +186,7 @@ export async function searchProducts(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceHeaders(),
       },
       body: JSON.stringify({
         query,
@@ -232,6 +234,7 @@ export async function getAutocomplete(
     });
 
     const response = await fetch(`${SEARCH_SERVER_URL}/autocomplete?${params}`, {
+      headers: internalServiceHeaders(),
       signal: AbortSignal.timeout(2000), // Shorter timeout for autocomplete
     });
 
@@ -268,6 +271,7 @@ export async function indexProduct(product: IndexProductData): Promise<IndexResp
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceHeaders(),
       },
       body: JSON.stringify(product),
     });
@@ -293,6 +297,7 @@ export async function bulkIndexProducts(products: IndexProductData[]): Promise<I
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceHeaders(),
       },
       body: JSON.stringify({ products }),
     });
@@ -317,6 +322,7 @@ export async function removeProductFromIndex(productId: string): Promise<boolean
   try {
     const response = await fetch(`${SEARCH_SERVER_URL}/index/product/${productId}`, {
       method: 'DELETE',
+      headers: internalServiceHeaders(),
     });
 
     return response.ok;
@@ -334,6 +340,7 @@ export async function triggerFullReindex(): Promise<IndexResponse> {
   try {
     const response = await fetch(`${SEARCH_SERVER_URL}/index/reindex`, {
       method: 'POST',
+      headers: internalServiceHeaders(),
     });
 
     if (!response.ok) {
@@ -352,7 +359,7 @@ export async function triggerFullReindex(): Promise<IndexResponse> {
  */
 export async function getIndexStats(): Promise<IndexStats> {
   try {
-    const response = await fetch(`${SEARCH_SERVER_URL}/index/stats`);
+    const response = await fetch(`${SEARCH_SERVER_URL}/index/stats`, { headers: internalServiceHeaders() });
 
     if (!response.ok) {
       throw new Error('Failed to get index stats');
@@ -389,6 +396,7 @@ export async function trackSearchClick(
 
     await fetch(`${SEARCH_SERVER_URL}/analytics/track-click?${params}`, {
       method: 'POST',
+      headers: internalServiceHeaders(),
     });
   } catch (error) {
     // Don't throw - analytics tracking is non-critical
@@ -403,7 +411,9 @@ export async function getSearchAnalytics(
   period: 'last_24h' | 'last_7d' | 'last_30d' = 'last_24h'
 ): Promise<AnalyticsData> {
   try {
-    const response = await fetch(`${SEARCH_SERVER_URL}/analytics?period=${period}`);
+    const response = await fetch(`${SEARCH_SERVER_URL}/analytics?period=${period}`, {
+      headers: internalServiceHeaders(),
+    });
 
     if (!response.ok) {
       throw new Error('Failed to get analytics');
@@ -424,6 +434,7 @@ export async function getSearchAnalytics(
 export async function checkSearchServerHealth(): Promise<HealthResponse | null> {
   try {
     const response = await fetch(`${SEARCH_SERVER_URL}/health`, {
+      headers: internalServiceHeaders(),
       signal: AbortSignal.timeout(3000),
     });
 

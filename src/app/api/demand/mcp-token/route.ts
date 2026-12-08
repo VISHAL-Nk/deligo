@@ -4,13 +4,14 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth-options";
 import { dbConnect } from "@/lib/db";
 import SellerProfile from "@/models/SellerProfiles.models";
+import { serviceUrl } from "@/lib/serviceAuth";
 import {
   DEMAND_TOKEN_TTL_SECONDS,
   isDemandTokenConfigured,
   mintDemandToken,
 } from "@/lib/demandToken";
 
-const DEMAND_SERVER_URL = process.env.DEMAND_SERVER_URL || "http://localhost:8004";
+const DEMAND_SERVER_URL = serviceUrl(process.env.DEMAND_SERVER_URL, "http://localhost:8004");
 
 /**
  * GET /api/demand/mcp-token
@@ -24,7 +25,7 @@ export async function GET() {
   if (!session || (session.user.role !== "seller" && session.user.role !== "admin")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!isDemandTokenConfigured()) {
+  if (!isDemandTokenConfigured() || !DEMAND_SERVER_URL) {
     return NextResponse.json({ error: "Demand MCP is not configured" }, { status: 503 });
   }
 

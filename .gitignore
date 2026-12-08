@@ -115,3 +115,7 @@ Minor_Report.zip
 !start-dev.sh
 !stop-dev.sh
 !check-servers.sh
+
+# Server deploy files (deploy/.env stays ignored by .env*)
+!deploy/scripts/
+!deploy/scripts/*.sh

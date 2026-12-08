@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth-options";
 import { dbConnect } from "@/lib/db";
 import SellerProfile from "@/models/SellerProfiles.models";
+import { serviceUrl } from "@/lib/serviceAuth";
 import {
   CHAT_TOKEN_TTL_SECONDS,
   type ChatTokenClaims,
@@ -24,7 +25,8 @@ const GUEST_ID = /^[a-f0-9-]{36}$/;
  * chat itself (AI, tools, history, permissions) runs in the Python chatbot server.
  */
 export async function GET() {
-  if (!isChatTokenConfigured()) {
+  const serviceBase = serviceUrl(process.env.NEXT_PUBLIC_CHATBOT_URL, "http://localhost:8005");
+  if (!isChatTokenConfigured() || !serviceBase) {
     return NextResponse.json({ error: "Chat is not configured" }, { status: 503 });
   }
 
@@ -57,7 +59,7 @@ export async function GET() {
       token: mintChatToken(claims),
       expires_in: CHAT_TOKEN_TTL_SECONDS,
       role: claims.role,
-      chatbot_url: process.env.NEXT_PUBLIC_CHATBOT_URL || "http://localhost:8005",
+      chatbot_url: serviceBase,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

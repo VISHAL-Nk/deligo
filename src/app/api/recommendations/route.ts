@@ -17,8 +17,9 @@ import { dbConnect } from '@/lib/db';
 import Product from '@/models/Products.models';
 import Order from '@/models/Orders.models';
 import mongoose from 'mongoose';
+import { internalServiceHeaders, serviceUrl } from '@/lib/serviceAuth';
 
-const RECOMMENDATION_SERVER_URL = process.env.RECOMMENDATION_SERVER_URL || 'http://localhost:8000';
+const RECOMMENDATION_SERVER_URL = serviceUrl(process.env.RECOMMENDATION_SERVER_URL, 'http://localhost:8000');
 const REQUEST_TIMEOUT = 8000;
 
 interface RecommendationItem {
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
         `${RECOMMENDATION_SERVER_URL}${endpoint}?${params.toString()}`,
         { 
           signal: controller.signal,
-          headers: { 'Accept': 'application/json' }
+          headers: { 'Accept': 'application/json', ...internalServiceHeaders() }
         }
       );
       clearTimeout(timeoutId);
@@ -279,6 +280,7 @@ export async function POST(request: NextRequest) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...internalServiceHeaders(),
       },
       body: JSON.stringify({
         force_retrain: body.force_retrain || false,
