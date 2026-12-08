@@ -17,8 +17,9 @@ interface Earning {
   shipmentId: {
     trackingNumber: string;
   };
-  orderId: {
-    orderNumber: string;
+  orderId?: {
+    _id: string;
+    orderNumber?: string;
   };
 }
 
@@ -215,7 +216,8 @@ export default function EarningsPage() {
                     {new Date(earning.earnedAt).toLocaleDateString()}
                   </td>
                   <td className="py-3 px-4 text-sm text-gray-900">
-                    {earning.orderId?.orderNumber || "N/A"}
+                    {earning.orderId?.orderNumber ||
+                      (earning.orderId?._id ? `#${earning.orderId._id.slice(-8).toUpperCase()}` : "N/A")}
                   </td>
                   <td className="py-3 px-4 text-sm text-gray-900 text-right">
                     ₹{earning.baseAmount.toFixed(2)}

@@ -32,6 +32,19 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
 
+    if (type === 'products') {
+      // Every non-deleted product with its stock levels, for the inventory table
+      const products = await Product.find({
+        sellerId: sellerProfile._id,
+        status: { $ne: 'deleted' },
+      })
+        .select('name sku stock reserved lowStockThreshold price images')
+        .sort({ stock: 1 })
+        .lean();
+
+      return NextResponse.json({ success: true, data: products });
+    }
+
     if (type === 'low-stock') {
       // Get low stock products
       const lowStockProducts = await Product.find({

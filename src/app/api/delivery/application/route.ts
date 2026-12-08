@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth-options';
 import { dbConnect } from "@/lib/db";
 import User from "@/models/User.models";
 import DeliveryProfile from "@/models/DeliveryProfiles.models";
+import Shipment from "@/models/Shipments.models";
 import { deliveryApplicationSchema } from "@/schema/deliveryApplicationSchema";
 
 export async function POST(request: NextRequest) {
@@ -135,7 +136,7 @@ export async function GET() {
     // Get user's delivery profile application status
     const deliveryProfile = await DeliveryProfile.findOne({
       userId: session.user.id,
-    }).select("kycStatus status vehicleType region createdAt");
+    }).select("kycStatus status vehicleType licenseNumber region isOnline rating createdAt");
 
     if (!deliveryProfile) {
       return NextResponse.json(
@@ -144,10 +145,17 @@ export async function GET() {
       );
     }
 
+    // Count from shipments so the numbers match the dashboard, even for older
+    // deliveries made before the profile counters were kept.
+    const [totalDeliveries, completedDeliveries] = await Promise.all([
+      Shipment.countDocuments({ deliveryPersonId: deliveryProfile._id }),
+      Shipment.countDocuments({ deliveryPersonId: deliveryProfile._id, status: "delivered" }),
+    ]);
+
     return NextResponse.json(
       {
         success: true,
-        data: deliveryProfile,
+        data: { ...deliveryProfile.toObject(), totalDeliveries, completedDeliveries },
       },
       { status: 200 }
     );

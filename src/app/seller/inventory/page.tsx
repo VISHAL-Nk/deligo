@@ -40,8 +40,8 @@ export default function InventoryPage() {
     try {
       setLoading(true);
       const [productsRes, logsRes] = await Promise.all([
-        fetch('/api/seller/inventory'),
-        fetch('/api/seller/inventory/logs?limit=50'),
+        fetch('/api/seller/inventory?type=products'),
+        fetch('/api/seller/inventory?type=logs'),
       ]);
 
       // Check if responses are ok before parsing JSON
@@ -63,13 +63,13 @@ export default function InventoryPage() {
       ]);
 
       if (productsData.success) {
-        setProducts(productsData.products || productsData.data?.products || []);
+        setProducts(Array.isArray(productsData.data) ? productsData.data : []);
       } else {
         setProducts([]);
       }
       
       if (logsData.success) {
-        setLogs(logsData.logs || logsData.data?.logs || []);
+        setLogs(Array.isArray(logsData.data) ? logsData.data : []);
       } else {
         setLogs([]);
       }

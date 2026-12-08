@@ -85,7 +85,8 @@ export async function GET() {
 
     const topSellersWithDetails = await Promise.all(
       topSellers.map(async (seller) => {
-        const sellerProfile = await SellerProfile.findOne({ userId: seller._id }).populate("userId", "email").lean() as PopulatedSellerProfile | null;
+        // Order.sellerId references SellerProfile._id
+        const sellerProfile = await SellerProfile.findById(seller._id).populate("userId", "email").lean() as PopulatedSellerProfile | null;
         return {
           ...seller,
           businessName: sellerProfile?.businessName || "Unknown",
@@ -96,7 +97,7 @@ export async function GET() {
 
     // Get product statistics
     const totalProducts = await Product.countDocuments();
-    const activeProducts = await Product.countDocuments({ isActive: true });
+    const activeProducts = await Product.countDocuments({ status: "active" });
 
     return NextResponse.json({
       success: true,

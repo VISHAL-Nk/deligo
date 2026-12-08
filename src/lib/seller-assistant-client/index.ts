@@ -103,6 +103,10 @@ async function getToken(force = false): Promise<CachedToken> {
 }
 
 async function errorMessage(res: Response): Promise<string> {
+  // 503 means the service has no AI key configured yet; price checks still work without it.
+  if (res.status === 503) {
+    return "The AI assistant isn't available right now. You can still check your price against similar products.";
+  }
   try {
     const body = await res.json();
     const detail = body?.detail ?? body?.error;

@@ -100,7 +100,7 @@ export default function DriverProfilePage() {
             <User className="h-5 w-5 text-gray-400" />
             <div>
               <p className="text-sm text-gray-600">Name</p>
-              <p className="font-medium">{session?.user?.name}</p>
+              <p className="font-medium">{session?.user?.name || "Not set"}</p>
             </div>
           </div>
           <div className="flex items-center space-x-3">

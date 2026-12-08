@@ -247,10 +247,10 @@ function SearchContent() {
     return 'https://res.cloudinary.com/dom4xev0l/image/upload/v1762839187/84ba0018-a2f3-4916-8f67-8797e5d58479.png';
   };
 
-  // Calculate discounted price
+  // `discount` is a rupee amount off the price, as in cart and checkout
   const getDiscountedPrice = (product: Product) => {
-    if (!product.discount || product.discount === 0) return product.price;
-    return product.price - (product.price * product.discount / 100);
+    if (!product.discount || product.discount <= 0) return product.price;
+    return Math.max(product.price - product.discount, 0);
   };
 
   // Empty query state
@@ -454,7 +454,7 @@ function SearchContent() {
                             {/* Discount Badge */}
                             {product.discount && product.discount > 0 && (
                               <span className="absolute top-2 left-2 bg-red-500 text-white text-xs px-2 py-1 rounded-md font-medium">
-                                -{product.discount}%
+                                -{Math.round((product.discount / product.price) * 100)}%
                               </span>
                             )}
                             {/* Out of Stock Badge */}

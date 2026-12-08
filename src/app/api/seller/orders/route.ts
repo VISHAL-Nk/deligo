@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       query.status = status;
     }
 
-    const [orders, total] = await Promise.all([
+    const [orders, total, byStatus] = await Promise.all([
       Order.find(query)
         .populate('userId', 'name email')
         .populate('items.productId', 'name images sku price discount')
@@ -48,12 +48,22 @@ export async function GET(req: NextRequest) {
         .limit(limit)
         .lean(),
       Order.countDocuments(query),
+      // Counts across all of the seller's orders, not just the current page
+      Order.aggregate([
+        { $match: { sellerId: sellerProfile._id } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
     ]);
+    const statusCounts: Record<string, number> = {};
+    for (const row of byStatus as { _id: string; count: number }[]) {
+      statusCounts[row._id] = row.count;
+    }
 
     return NextResponse.json({
       success: true,
       data: {
         orders,
+        statusCounts,
         pagination: {
           page,
           limit,

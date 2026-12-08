@@ -242,9 +242,9 @@ export default function UserRecentlyViewed({
             }
           >
             {products.map((product) => {
-              // Calculate discounted price
+              // `discount` is a rupee amount off the price, as in cart and checkout
               const discountedPrice = product.discount && product.discount > 0
-                ? product.price * (1 - product.discount / 100)
+                ? Math.max(product.price - product.discount, 0)
                 : product.price;
 
               return (
@@ -269,7 +269,7 @@ export default function UserRecentlyViewed({
                     {/* Discount Badge */}
                     {product.discount && product.discount > 0 && (
                       <span className="absolute top-2 left-2 bg-red-500 text-white text-xs font-bold px-2 py-1 rounded">
-                        {product.discount}% OFF
+                        {Math.round((product.discount / product.price) * 100)}% OFF
                       </span>
                     )}
                     {/* Quick Add Button */}

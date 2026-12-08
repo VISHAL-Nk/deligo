@@ -61,6 +61,8 @@ export default function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const countOf = (...statuses: string[]) => statuses.reduce((n, st) => n + (statusCounts[st] || 0), 0);
 
   const fetchOrders = useCallback(async () => {
     try {
@@ -80,6 +82,7 @@ export default function OrdersPage() {
         const data = result.data || {};
         setOrders(data.orders || []);
         setTotalPages(data.pagination?.pages || 1);
+        setStatusCounts(data.statusCounts || {});
       } else {
         setOrders([]);
         setTotalPages(1);
@@ -151,7 +154,7 @@ export default function OrdersPage() {
               <div>
                 <p className="text-sm text-gray-600">Pending</p>
                 <p className="text-2xl font-bold text-yellow-600">
-                  {(orders || []).filter((o) => o.status === 'pending').length}
+                  {countOf('pending')}
                 </p>
               </div>
               <Clock className="w-8 h-8 text-yellow-600 opacity-20" />
@@ -162,7 +165,7 @@ export default function OrdersPage() {
               <div>
                 <p className="text-sm text-gray-600">Processing</p>
                 <p className="text-2xl font-bold text-blue-600">
-                  {(orders || []).filter((o) => o.status === 'processing').length}
+                  {countOf('confirmed', 'packed', 'processing')}
                 </p>
               </div>
               <Package className="w-8 h-8 text-blue-600 opacity-20" />
@@ -173,7 +176,7 @@ export default function OrdersPage() {
               <div>
                 <p className="text-sm text-gray-600">Shipped</p>
                 <p className="text-2xl font-bold text-indigo-600">
-                  {(orders || []).filter((o) => o.status === 'shipped').length}
+                  {countOf('shipped')}
                 </p>
               </div>
               <Truck className="w-8 h-8 text-indigo-600 opacity-20" />
@@ -184,7 +187,7 @@ export default function OrdersPage() {
               <div>
                 <p className="text-sm text-gray-600">Delivered</p>
                 <p className="text-2xl font-bold text-green-600">
-                  {(orders || []).filter((o) => o.status === 'delivered').length}
+                  {countOf('delivered')}
                 </p>
               </div>
               <CheckCircle className="w-8 h-8 text-green-600 opacity-20" />
@@ -258,7 +261,7 @@ export default function OrdersPage() {
                       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-4">
                         <div>
                           <div className="flex items-center gap-3">
-                            <h3 className="text-lg font-semibold text-gray-900">#{order.orderId}</h3>
+                            <h3 className="text-lg font-semibold text-gray-900">#{order.orderId || order._id.slice(-8).toUpperCase()}</h3>
                             <span className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1 ${statusColors[order.status]?.bg} ${statusColors[order.status]?.text}`}>
                               <StatusIcon className="w-3 h-3" />
                               {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
