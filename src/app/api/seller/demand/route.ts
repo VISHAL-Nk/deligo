@@ -8,6 +8,13 @@ import Order from "@/models/Orders.models";
 
 const DEMAND_SERVER_URL = process.env.DEMAND_SERVER_URL || "";
 
+// The demand service rejects /api/* calls without this key when DEMAND_SERVICE_KEY is set there.
+function demandFetch(url: string, signal: AbortSignal) {
+  const headers: Record<string, string> = {};
+  if (process.env.DEMAND_SERVICE_KEY) headers["X-Service-Key"] = process.env.DEMAND_SERVICE_KEY;
+  return fetch(url, { headers, signal, cache: "no-store" });
+}
+
 /**
  * Lightweight order-count-based demand estimation when the ML server is unavailable.
  * Uses real order history from MongoDB to estimate demand per product per day.
@@ -162,10 +169,7 @@ export async function GET(request: Request) {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 8000);
-          const response = await fetch(
-            `${DEMAND_SERVER_URL}/api/forecast/${productId}?days=${days}`,
-            { signal: controller.signal }
-          );
+          const response = await demandFetch(`${DEMAND_SERVER_URL}/api/forecast/${productId}?days=${days}`, controller.signal);
           clearTimeout(timer);
           if (response.ok) {
             const data = await response.json();
@@ -196,7 +200,7 @@ export async function GET(request: Request) {
             session.user.role === "seller" && sellerProfile
               ? `${DEMAND_SERVER_URL}/api/stock-alerts?days=${days}&seller_id=${sellerProfile._id.toString()}`
               : `${DEMAND_SERVER_URL}/api/stock-alerts?days=${days}`;
-          const response = await fetch(url, { signal: controller.signal });
+          const response = await demandFetch(url, controller.signal);
           clearTimeout(timer);
           if (response.ok) {
             return NextResponse.json(await response.json());
@@ -264,10 +268,7 @@ export async function GET(request: Request) {
             try {
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 10000);
-              const response = await fetch(
-                `${DEMAND_SERVER_URL}/api/forecast/${p._id}?days=${days}`,
-                { signal: controller.signal }
-              );
+              const response = await demandFetch(`${DEMAND_SERVER_URL}/api/forecast/${p._id}?days=${days}`, controller.signal);
               clearTimeout(timer);
               if (response.ok) {
                 const data = await response.json();
