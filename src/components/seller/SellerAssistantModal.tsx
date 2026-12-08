@@ -1,78 +1,113 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Bot, Tag, FileText, MessageSquare, Loader2, Copy, Check, X } from 'lucide-react';
-import { ChatbotError, chatbotFetch } from '@/lib/chatbot-client';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  Copy,
+  FileText,
+  Loader2,
+  MessageSquare,
+  ShieldCheck,
+  Tag,
+  X,
+} from 'lucide-react';
+import { renderChatMarkdown } from '@/components/chat/markdown';
+import {
+  type ListingDraft,
+  SellerAssistantError,
+  askAssistant,
+  draftListing,
+  formatInr,
+} from '@/lib/seller-assistant-client';
 
-// The AI behind this modal runs in the Python chatbot server (POST /v1/seller/assistant).
-type AssistantResponse<T> = { success: boolean; data: T };
+// The AI behind this modal runs in the seller assistant service (Python, port 8006).
+// Prices come from that service's pricing engine, which compares similar Deligo products;
+// the AI only writes the text.
 
 type Tool = 'listing' | 'chat';
+
+type CategoryOption = { _id: string; name: string };
+
+export type AutoFillData = {
+  suggestionId: string;
+  title: string;
+  categoryId: string | null;
+  description: string;
+  keywords: string[];
+  price?: string;
+};
 
 interface SellerAssistantModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialName?: string;
-  initialCategory?: string;
-  onAutoFill?: (data: { title?: string; category?: string; description?: string; price?: string; keywords?: string[] }) => void;
+  initialCategoryId?: string;
+  categories?: CategoryOption[];
+  onAutoFill?: (data: AutoFillData) => void;
 }
+
+const LEVEL_STYLE: Record<string, string> = {
+  high: 'bg-green-100 text-green-800 border-green-200',
+  medium: 'bg-amber-100 text-amber-800 border-amber-200',
+  low: 'bg-red-100 text-red-800 border-red-200',
+};
 
 export default function SellerAssistantModal({
   isOpen,
   onClose,
   initialName = '',
-  initialCategory = '',
+  initialCategoryId = '',
+  categories = [],
   onAutoFill,
 }: SellerAssistantModalProps) {
   const [activeTool, setActiveTool] = useState<Tool>('listing');
-  
-  // States for Listing Generator
+
+  // Listing generator
   const [listingName, setListingName] = useState('');
-  const [listingCategory, setListingCategory] = useState('');
+  const [listingCategoryId, setListingCategoryId] = useState('');
   const [listingFeatures, setListingFeatures] = useState('');
   const [listingCostPrice, setListingCostPrice] = useState('');
-  const [listingResult, setListingResult] = useState<any>(null);
+  const [listingResult, setListingResult] = useState<ListingDraft | null>(null);
+  const [listingError, setListingError] = useState<string | null>(null);
   const [listingLoading, setListingLoading] = useState(false);
   const [copiedTitle, setCopiedTitle] = useState(false);
   const [copiedDesc, setCopiedDesc] = useState(false);
 
-  // States for Chat
+  // Questions
   const [chatQuery, setChatQuery] = useState('');
-  const [chatHistory, setChatHistory] = useState<{role: 'user'|'assistant', text: string}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant'; text: string }[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setListingName(initialName);
-      setListingCategory(initialCategory);
+      setListingCategoryId(initialCategoryId);
     }
-  }, [isOpen, initialName, initialCategory]);
+  }, [isOpen, initialName, initialCategoryId]);
 
   if (!isOpen) return null;
 
   const handleGenerateListing = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!listingName) return;
-    
+    if (!listingName.trim()) return;
+
     setListingLoading(true);
     setListingResult(null);
+    setListingError(null);
     try {
-      const data = await chatbotFetch<AssistantResponse<typeof listingResult>>('/v1/seller/assistant', {
-        method: 'POST',
-        body: JSON.stringify({
-          task: 'generate-listing',
-          payload: {
-            name: listingName,
-            category: listingCategory || null,
-            features: listingFeatures || null,
-            costPrice: listingCostPrice ? Number(listingCostPrice) : null,
-          },
-        }),
+      const data = await draftListing({
+        name: listingName,
+        categoryId: listingCategoryId || null,
+        features: listingFeatures || null,
+        costPrice: listingCostPrice ? Number(listingCostPrice) : null,
       });
-      setListingResult(data.data);
+      setListingResult(data);
     } catch (err) {
       console.error(err);
-      alert(err instanceof ChatbotError ? err.message : 'An error occurred');
+      setListingError(err instanceof SellerAssistantError ? err.message : 'An error occurred');
     } finally {
       setListingLoading(false);
     }
@@ -83,20 +118,17 @@ export default function SellerAssistantModal({
     if (!chatQuery.trim()) return;
 
     const userMessage = chatQuery;
-    setChatHistory(prev => [...prev, { role: 'user', text: userMessage }]);
+    setChatHistory((prev) => [...prev, { role: 'user', text: userMessage }]);
     setChatQuery('');
     setChatLoading(true);
 
     try {
-      const data = await chatbotFetch<AssistantResponse<{ answer: string }>>('/v1/seller/assistant', {
-        method: 'POST',
-        body: JSON.stringify({ task: 'general-query', payload: { query: userMessage } }),
-      });
-      setChatHistory(prev => [...prev, { role: 'assistant', text: data.data.answer }]);
+      const data = await askAssistant(userMessage);
+      setChatHistory((prev) => [...prev, { role: 'assistant', text: data.answer }]);
     } catch (err) {
       console.error(err);
-      const msg = err instanceof ChatbotError ? err.message : 'Connection failed.';
-      setChatHistory(prev => [...prev, { role: 'assistant', text: 'Error: ' + msg }]);
+      const msg = err instanceof SellerAssistantError ? err.message : 'Connection failed.';
+      setChatHistory((prev) => [...prev, { role: 'assistant', text: 'Error: ' + msg }]);
     } finally {
       setChatLoading(false);
     }
@@ -113,18 +145,23 @@ export default function SellerAssistantModal({
     }
   };
 
-  const handleAutoFill = () => {
-    if (onAutoFill && listingResult) {
-      onAutoFill({
-        title: listingResult.title,
-        category: listingResult.category,
-        price: listingResult.suggestedPrice?.toString(),
-        description: listingResult.description,
-        keywords: listingResult.keywords
-      });
-      onClose();
-    }
+  const handleAutoFill = (withPrice: boolean) => {
+    if (!onAutoFill || !listingResult) return;
+    const { listing, price } = listingResult;
+    onAutoFill({
+      suggestionId: listingResult.suggestionId,
+      title: listing.title,
+      categoryId: listing.categoryId,
+      description: listing.description,
+      keywords: listing.keywords,
+      price: withPrice && price.recommended ? String(price.recommended) : undefined,
+    });
+    onClose();
   };
+
+  const result = listingResult;
+  const hardWarnings = result?.warnings.filter((w) => w.hard) ?? [];
+  const softWarnings = result?.warnings.filter((w) => !w.hard) ?? [];
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6">
@@ -137,7 +174,7 @@ export default function SellerAssistantModal({
             </div>
             <div>
               <h2 className="text-xl font-bold text-gray-900 leading-tight">AI Seller Assistant</h2>
-              <p className="text-xs text-indigo-600 font-medium">Deligo AI</p>
+              <p className="text-xs text-indigo-600 font-medium">Prices checked against similar products on Deligo</p>
             </div>
           </div>
           <button onClick={onClose} className="p-2 text-gray-500 hover:bg-indigo-100 rounded-lg transition-colors">
@@ -171,27 +208,33 @@ export default function SellerAssistantModal({
 
           {/* Main Content Area */}
           <div className="flex-1 flex overflow-hidden bg-white">
-            {/* Listing Generator Tool */}
             {activeTool === 'listing' && (
               <div className="flex flex-col md:flex-row w-full h-full">
-                <div className="p-6 border-b md:border-b-0 md:border-r border-gray-200 md:w-1/2 overflow-y-auto">
+                <div className="p-6 border-b md:border-b-0 md:border-r border-gray-200 md:w-5/12 overflow-y-auto">
                   <h3 className="text-lg font-semibold mb-4 text-gray-800">Generate Listing</h3>
                   <form onSubmit={handleGenerateListing} className="space-y-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Product Name / Idea *</label>
-                      <input required type="text" value={listingName} onChange={e => setListingName(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. Wireless Gaming Mouse" />
+                      <input required minLength={2} maxLength={200} type="text" value={listingName} onChange={(e) => setListingName(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. Ceramic coffee mug set" />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                      <input type="text" value={listingCategory} onChange={e => setListingCategory(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. Electronics" />
+                      <select value={listingCategoryId} onChange={(e) => setListingCategoryId(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="">Let the assistant suggest one</option>
+                        {categories.map((cat) => (
+                          <option key={cat._id} value={cat._id}>{cat.name}</option>
+                        ))}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Cost Price (₹)</label>
-                      <input type="number" step="0.01" value={listingCostPrice} onChange={e => setListingCostPrice(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. 500" />
+                      <input type="number" min="0" step="0.01" value={listingCostPrice} onChange={(e) => setListingCostPrice(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. 200" />
+                      <p className="text-xs text-gray-500 mt-1">Used to make sure the suggested price covers your cost and a minimum margin.</p>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Key Features</label>
-                      <textarea value={listingFeatures} onChange={e => setListingFeatures(e.target.value)} rows={3} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. RGB lighting, 10000 DPI" />
+                      <textarea value={listingFeatures} maxLength={3000} onChange={(e) => setListingFeatures(e.target.value)} rows={4} className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g. Set of 4, 350 ml each, microwave safe" />
+                      <p className="text-xs text-gray-500 mt-1">The text only uses facts you give here.</p>
                     </div>
                     <button disabled={listingLoading} type="submit" className="w-full flex justify-center items-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 transition-colors">
                       {listingLoading ? <Loader2 className="w-5 h-5 animate-spin mr-2" /> : <Bot className="w-5 h-5 mr-2" />}
@@ -199,91 +242,163 @@ export default function SellerAssistantModal({
                     </button>
                   </form>
                 </div>
-                
-                <div className="p-6 md:w-1/2 bg-gray-50 overflow-y-auto">
+
+                <div className="p-6 md:w-7/12 bg-gray-50 overflow-y-auto">
                   {listingLoading && (
                     <div className="h-full flex flex-col items-center justify-center text-gray-500">
                       <Loader2 className="w-10 h-10 animate-spin text-indigo-600 mb-4" />
-                      <p>Drafting the perfect listing...</p>
+                      <p>Writing the listing and checking prices of similar products...</p>
                     </div>
                   )}
-                  {!listingLoading && !listingResult && (
+                  {!listingLoading && listingError && (
+                    <div className="p-4 rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm">{listingError}</div>
+                  )}
+                  {!listingLoading && !result && !listingError && (
                     <div className="h-full flex flex-col items-center justify-center text-gray-400 text-center">
                       <FileText className="w-12 h-12 mb-3 opacity-50" />
                       <p>Your AI-generated listing will appear here.</p>
                     </div>
                   )}
-                  {listingResult && (
-                    <div className="space-y-6">
-                      {onAutoFill && (
-                        <button onClick={handleAutoFill} className="w-full flex justify-center items-center py-3 px-4 rounded-lg shadow-sm font-bold text-white bg-green-600 hover:bg-green-700 transition-colors mb-4">
-                          <Check className="w-5 h-5 mr-2" /> Auto Fill Form
-                        </button>
+                  {result && (
+                    <div className="space-y-5">
+                      {result.status === 'needs_review' && (
+                        <div className="p-4 rounded-lg border border-amber-200 bg-amber-50">
+                          <p className="font-semibold text-amber-900 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4" /> Please review before using this listing
+                          </p>
+                          {hardWarnings.length > 0 && (
+                            <ul className="mt-2 text-sm text-amber-900 list-disc pl-5 space-y-1">
+                              {hardWarnings.map((w, i) => <li key={i}>{w.message}</li>)}
+                            </ul>
+                          )}
+                        </div>
                       )}
 
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-                          <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Category</h3>
-                          <p className="font-semibold text-gray-900">{listingResult.category}</p>
+                      {onAutoFill && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <button onClick={() => handleAutoFill(result.autofillPrice)} className="flex-1 flex justify-center items-center py-3 px-4 rounded-lg shadow-sm font-bold text-white bg-green-600 hover:bg-green-700 transition-colors">
+                            <Check className="w-5 h-5 mr-2" />
+                            {result.autofillPrice ? 'Use this listing and price' : 'Use this listing text'}
+                          </button>
+                          {!result.autofillPrice && result.price.recommended !== null && (
+                            <button onClick={() => handleAutoFill(true)} className="flex-1 py-3 px-4 rounded-lg font-semibold border border-green-600 text-green-700 hover:bg-green-50 transition-colors">
+                              I checked it: also use {formatInr(result.price.recommended)}
+                            </button>
+                          )}
                         </div>
-                        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-                          <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Suggested Price</h3>
-                          <p className="font-bold text-indigo-700 text-lg">₹{listingResult.suggestedPrice}</p>
+                      )}
+
+                      {/* Price */}
+                      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1 flex items-center"><Tag className="w-3 h-3 mr-1" /> Suggested Price</h3>
+                            <p className="font-bold text-indigo-700 text-2xl">
+                              {result.price.recommended !== null ? formatInr(result.price.recommended) : 'Set your own price'}
+                            </p>
+                          </div>
+                          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${LEVEL_STYLE[result.confidence.level]}`}>
+                            <ShieldCheck className="w-3 h-3 inline mr-1" />
+                            {result.confidence.level} confidence · {result.confidence.score}/100
+                          </span>
                         </div>
+                        {result.price.band && (
+                          <p className="text-sm text-gray-700 mt-2">
+                            Similar products sell for {formatInr(result.price.band.low)} to {formatInr(result.price.band.high)} (median {formatInr(result.price.band.median)}).
+                          </p>
+                        )}
+                        <p className="text-sm text-gray-600 mt-1">{result.price.explanation}</p>
+                        {result.price.positioning && result.price.reason && (
+                          <p className="text-sm text-gray-600 mt-1"><span className="font-medium capitalize">{result.price.positioning}:</span> {result.price.reason}</p>
+                        )}
+                        {result.price.costFloor !== null && (
+                          <p className="text-xs text-gray-500 mt-1">Lowest price that covers your cost and minimum margin: {formatInr(result.price.costFloor)}</p>
+                        )}
+                        <ul className="mt-3 text-xs text-gray-600 list-disc pl-5 space-y-0.5">
+                          {result.confidence.reasons.map((r, i) => <li key={i}>{r}</li>)}
+                        </ul>
+                        {result.price.comparables.length > 0 && (
+                          <details className="mt-3">
+                            <summary className="text-sm text-indigo-700 cursor-pointer">Compared with {result.price.comparableCount} products</summary>
+                            <table className="w-full mt-2 text-sm">
+                              <tbody>
+                                {result.price.comparables.slice(0, 6).map((c) => (
+                                  <tr key={c.productId} className="border-t border-gray-100">
+                                    <td className="py-1 pr-2">
+                                      <Link href={`/products/${c.productId}`} target="_blank" className="text-gray-800 hover:text-indigo-700">{c.name}</Link>
+                                    </td>
+                                    <td className="py-1 text-right font-medium text-gray-900">{formatInr(c.effectivePrice)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </details>
+                        )}
                       </div>
 
-                      {listingResult.pricingStrategy && (
-                        <div className="bg-indigo-50 p-4 rounded-lg shadow-sm border border-indigo-100">
-                          <h3 className="text-xs font-bold text-indigo-800 uppercase tracking-wider mb-2 flex items-center"><Tag className="w-3 h-3 mr-1"/> Pricing Strategy</h3>
-                          <p className="text-indigo-900 text-sm">{listingResult.pricingStrategy}</p>
-                        </div>
-                      )}
+                      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                        <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Category</h3>
+                        <p className="font-semibold text-gray-900">{result.listing.categoryName || 'Not chosen'}</p>
+                        {result.listing.categorySource === 'model' && (
+                          <p className="text-xs text-gray-500 mt-1">Suggested by the assistant. Check it fits.</p>
+                        )}
+                      </div>
 
                       <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
                         <div className="flex justify-between items-start mb-2">
                           <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">Optimized Title</h3>
-                          <button onClick={() => copyToClipboard(listingResult.title, 'title')} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 p-1.5 rounded-md">
+                          <button onClick={() => copyToClipboard(result.listing.title, 'title')} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 p-1.5 rounded-md">
                             {copiedTitle ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                           </button>
                         </div>
-                        <p className="font-semibold text-gray-900">{listingResult.title}</p>
+                        <p className="font-semibold text-gray-900">{result.listing.title}</p>
                       </div>
 
                       <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
                         <div className="flex justify-between items-start mb-2">
                           <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider">Description</h3>
-                          <button onClick={() => copyToClipboard(listingResult.description, 'desc')} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 p-1.5 rounded-md">
+                          <button onClick={() => copyToClipboard(result.listing.description, 'desc')} className="text-indigo-600 hover:text-indigo-800 bg-indigo-50 p-1.5 rounded-md">
                             {copiedDesc ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                           </button>
                         </div>
-                        <div className="prose prose-sm prose-indigo" dangerouslySetInnerHTML={{ __html: listingResult.description }}></div>
+                        {/* Sanitized by the service to p, ul, ol, li, strong, em and br only. */}
+                        <div className="prose prose-sm prose-indigo" dangerouslySetInnerHTML={{ __html: result.listing.description }}></div>
                       </div>
 
                       <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
                         <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">SEO Keywords</h3>
                         <div className="flex flex-wrap gap-2">
-                          {(listingResult.keywords || []).map((kw: string, i: number) => (
+                          {result.listing.keywords.map((kw, i) => (
                             <span key={i} className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-medium border border-indigo-100">
                               {kw}
                             </span>
                           ))}
                         </div>
                       </div>
+
+                      {(softWarnings.length > 0 || result.fixes.length > 0) && (
+                        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                          <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Checks applied</h3>
+                          <ul className="text-sm text-gray-700 list-disc pl-5 space-y-1">
+                            {softWarnings.map((w, i) => <li key={`w${i}`}>{w.message}</li>)}
+                            {result.fixes.map((f, i) => <li key={`f${i}`}>{f}</li>)}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-
-            {/* Chat Tool */}
+            {/* Questions */}
             {activeTool === 'chat' && (
               <div className="flex flex-col w-full h-full bg-gray-50">
                 <div className="p-4 border-b border-gray-200 bg-white flex items-center shadow-sm z-10">
                   <h3 className="text-lg font-semibold text-gray-800">Ask Assistant</h3>
-                  <p className="text-xs text-gray-500 ml-3 hidden sm:block">Ask about sales strategies or platform policies.</p>
+                  <p className="text-xs text-gray-500 ml-3 hidden sm:block">Ask about sales strategies or selling on Deligo.</p>
                 </div>
-                
+
                 <div className="flex-1 p-6 overflow-y-auto flex flex-col space-y-4">
                   {chatHistory.length === 0 && (
                     <div className="h-full flex flex-col items-center justify-center text-gray-400">
@@ -295,19 +410,19 @@ export default function SellerAssistantModal({
                       </div>
                     </div>
                   )}
-                  
+
                   {chatHistory.map((msg, idx) => (
                     <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`max-w-[80%] rounded-2xl px-5 py-3.5 shadow-sm ${
-                        msg.role === 'user' 
-                          ? 'bg-indigo-600 text-white rounded-tr-sm' 
+                      <div className={`max-w-[80%] rounded-2xl px-5 py-3.5 shadow-sm text-sm ${
+                        msg.role === 'user'
+                          ? 'bg-indigo-600 text-white rounded-tr-sm whitespace-pre-wrap'
                           : 'bg-white text-gray-800 rounded-tl-sm border border-gray-100'
                       }`}>
-                        <div className="prose prose-sm" dangerouslySetInnerHTML={{ __html: msg.text.replace(/\\n/g, '<br/>') }}></div>
+                        {msg.role === 'user' ? msg.text : renderChatMarkdown(msg.text)}
                       </div>
                     </div>
                   ))}
-                  
+
                   {chatLoading && (
                     <div className="flex justify-start">
                       <div className="bg-white rounded-2xl px-5 py-3.5 rounded-tl-sm border border-gray-100 shadow-sm flex items-center gap-2">
@@ -321,15 +436,16 @@ export default function SellerAssistantModal({
 
                 <div className="p-4 border-t border-gray-200 bg-white">
                   <form onSubmit={handleChat} className="flex gap-2 max-w-4xl mx-auto">
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={chatQuery}
-                      onChange={e => setChatQuery(e.target.value)}
-                      placeholder="Type your question..." 
+                      maxLength={3000}
+                      onChange={(e) => setChatQuery(e.target.value)}
+                      placeholder="Type your question..."
                       className="flex-1 px-4 py-3 border-gray-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-gray-50"
                     />
-                    <button 
-                      type="submit" 
+                    <button
+                      type="submit"
                       disabled={chatLoading || !chatQuery.trim()}
                       className="px-6 py-3 bg-indigo-600 text-white rounded-xl shadow-sm hover:bg-indigo-700 disabled:opacity-50 font-medium transition-colors"
                     >
